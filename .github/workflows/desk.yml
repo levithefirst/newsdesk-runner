@@ -1,0 +1,49 @@
+name: desk
+on:
+  schedule:
+    - cron: "3 * * * *"   # hourly; only one run at a time, so this just keeps one queued behind the live run
+  workflow_dispatch:
+concurrency:
+  group: desk
+  cancel-in-progress: false
+permissions:
+  contents: write
+  models: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Heartbeat (keeps scheduled runs enabled)
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt 1728000 ]; then
+            date -u +%FT%TZ > heartbeat.txt
+            git config user.name "levithefirst"; git config user.email "levithefirst@users.noreply.github.com"
+            git add heartbeat.txt && git commit -qm heartbeat && git push -q
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: levithefirst/newsdesk
+          ssh-key: ${{ secrets.DESK_DEPLOY_KEY }}
+          path: desk
+          fetch-depth: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run desk loop (about 5h40m, then the queued run takes over)
+        working-directory: desk
+        env:
+          TELEGRAM_NEWS_BOT_TOKEN: ${{ secrets.TELEGRAM_NEWS_BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_MODELS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          git config user.name "levithefirst"
+          git config user.email "levithefirst@users.noreply.github.com"
+          python -m newsdesk.desk --loop-minutes ${{ github.event_name == 'workflow_dispatch' && '330' || '340' }}
